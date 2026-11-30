@@ -219,13 +219,23 @@ public sealed class FocusInspector : IDisposable
     public Func<string>? ForegroundProcessName { get; set; }
 
     /// <summary>
+    /// 入力欄かどうかと、入力欄の文字・キャレットの位置まで UI Automation で調べるか (どのスレッドから呼んでもよい)。Meltype IME の間は false にする。
+    /// Meltype IME が使うのは名前・クラス名 (TipServer.WithFacts) とパスワード欄か (打鍵数) だけで、文字を受け取る欄かと入力位置はアプリが TSF で知らせる。
+    /// Chrome は TextPattern を問い合わせられると (ボタン・リンクでも)、ページの文字の位置の情報 (chrome://accessibility の Text metrics) を作り始め、
+    /// 終了するまで作り続けるので、ページが変わるたびに CPU とメモリを使う。
+    /// Chrome 159 以前では、content-visibility: auto の中の要素が画面外で消えたとき (Misskey のタイムライン) に、タブが落ちる
+    /// </summary>
+    public Func<bool>? InspectsTextInput { get; set; }
+
+    /// <summary>
     /// フォーカスのある入力欄の、選んでいる文字の前 (最大 4000 文字)・後ろ (最大 20 文字) と、選んでいる文字を、このクラスのスレッドで読む。
-    /// 待つのは UI スレッドだけで、フックでは呼ばない。読めない (TextPattern が無い・パスワード欄・待ちきれない) ものは null。
+    /// 待つのは UI スレッドだけで、フックでは呼ばない。読めない (TextPattern が無い・パスワード欄・待ちきれない) ものと、Meltype IME の間は null。
     /// 読み取りは同時に 1 つだけ。前の読み取りが待ちきれずに残っていたら、新しく頼まずにその結果を待つ
     /// (頼むたびにこのクラスのスレッドの行列が伸び、続けて打つほど待ちきれない読み取りが溜まって遅れていく)。
     /// </summary>
     public (string? Before, string? After, string? Selection) ReadField(int waitMs = 100)
     {
+        if (InspectsTextInput?.Invoke() == false) return (null, null, null);
         var sequence = Interlocked.Read(ref _focusSequence);
         Task<(string?, string?, string?)> reading;
         lock (_readLock)
@@ -278,6 +288,7 @@ public sealed class FocusInspector : IDisposable
 
     /// <summary>
     /// キャレット (入力位置) の画面上の四角形を UI Automation で調べる (Chrome・Discord など、Windows のキャレットを使わないアプリ用)。
+    /// Meltype IME の間は TextPattern を使わず、ウィンドウのキャレット (MSAA) だけを見る。
     /// このクラスのスレッドで調べ、最大 waitMs 待つ。取れなければ null。
     /// </summary>
     public Rectangle? CaretBounds(int waitMs = 60)
@@ -290,7 +301,7 @@ public sealed class FocusInspector : IDisposable
             {
                 // UI Automation で取れなければ、ウィンドウのキャレット (MSAA の OBJID_CARET) を見る。Chrome は、Google ドキュメントのように
                 // 入力位置を UI Automation で返さない編集画面でも、こちらでは返すことがある (拡大鏡などが使っている。issue #128)。
-                if (Automation()?.Focused() is { IsPassword: false } element) result = element.CaretBounds() ?? AccessibleCaretBounds();
+                if (Automation()?.Focused() is { IsPassword: false } element) result = (InspectsTextInput?.Invoke() == false ? null : element.CaretBounds()) ?? AccessibleCaretBounds();
             }
             finally
             {
@@ -376,11 +387,13 @@ public sealed class FocusInspector : IDisposable
         else _lastTextInput = null;
 
         // 変換ボックスが出ない理由を後から追えるように、判断が変わったらログに残す。
-        var summary = $"{(info.IsPassword ? "パスワード欄" : info.IsTextInput ? "入力欄" : "入力欄ではない")}: {info.Description}";
+        // Meltype IME の間は入力欄かを調べていない (IsTextInput はいつも false) ので、入力欄でも「入力欄ではない」と書かないようにする
+        var inspects = InspectsTextInput?.Invoke() != false;
+        var summary = $"{(info.IsPassword ? "パスワード欄" : !inspects ? "入力欄かは調べない (Meltype IME)" : info.IsTextInput ? "入力欄" : "入力欄ではない")}: {info.Description}";
         if (summary != _loggedDescription)
         {
             _loggedDescription = summary;
-            Diagnostics.Log.Info($"フォーカス → {summary}{(info.IsTextInput && !info.IsPassword ? "" : " (変換ボックスは出しません)")}");
+            Diagnostics.Log.Info($"フォーカス → {summary}{(!inspects || info.IsTextInput && !info.IsPassword ? "" : " (変換ボックスは出しません)")}");
         }
     }
 
@@ -454,6 +467,8 @@ public sealed class FocusInspector : IDisposable
             var type = element.ControlType;
             var description = $"{ControlTypeName(type)} \"{Trim(element.Name)}\" ({element.ClassName})";
             if (element.IsPassword) return new FocusInfo(true, true, element.Bounds, description);
+            // Meltype IME の間は、入力欄かどうかは調べない (InspectsTextInput)
+            if (InspectsTextInput?.Invoke() == false) return new FocusInfo(false, false, element.Bounds, description, element.Name, element.ClassName ?? "");
 
             var editable = false;
             if (type is UiAutomation.ControlTypeEdit or UiAutomation.ControlTypeDocument)

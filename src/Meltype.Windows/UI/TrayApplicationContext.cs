@@ -54,6 +54,9 @@ internal sealed class TrayApplicationContext : ApplicationContext
         _keyboard = new Keyboard.KeyboardFront(_invoker, _composition, environment => _composition.CreateHost(environment, () => _engine.Running), () => _engine.OtherTipVersion);
         _keyboard.ModeChanged += OnKeyboardModeChanged;
         _engine.Keyboard = _keyboard;
+        // フォーカスの通知が届き始める (_engine.Focus を設定する) より前に設定する。フックは別のスレッドでもう動いているので、
+        // 後にすると、起動した直後に Meltype IME でも 1 回だけ入力欄かを調べて、Chrome の Text metrics をオンにすることがある
+        _composition.Focus.InspectsTextInput = () => _engine.Running.Mode == InputMode.Keyboard;
         _engine.Focus = _composition.Focus;
         _composition.Focus.TextInputEntered += _engine.OnTextInputEntered;
         _tipServer = new Tip.TipServer(_invoker, _composition, environment => _composition.CreateHost(environment, () => _engine.Running));
