@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Meltype Contributors -->
+<html lang="ja"><head><meta charset="utf-8"><title>Text metrics の再現</title>
+<style>
+  body { font: 16px sans-serif; }
+  /* 画面外の項目は描画を省く */
+  .item { content-visibility: auto; contain-intrinsic-size: 0 150px; border-bottom: 1px solid #ccc; padding: 8px; }
+</style></head>
+<body>
+<p><button id="btn">ボタン</button></p>
+<ol>
+  <li>Chrome を起動し直す (Text metrics は Chrome を終了するまでオンのまま)</li>
+  <li>Meltype IME のモードで「ボタン」をクリックする</li>
+  <li>chrome://accessibility を開き、「Text metrics」にチェックが入っているかを見る (起動した直後は 1 回目のクリックでは入らないことがある。そのときはもう一度「ボタン」をクリックする)</li>
+  <li>このページに戻り、「再現する」をクリックする (Chrome 159 以前で Text metrics がオンなら、タブが落ちる)</li>
+</ol>
+<p><button id="run" onclick="trigger()">再現する</button></p>
+<div id="spacer" style="height: 0px"></div>
+<div id="items"></div>
+<script>
+  // content-visibility: auto の項目の中に、inline の要素を置く
+  const items = document.getElementById('items');
+  for (let i = 0; i < 40; i++) {
+    const d = document.createElement('div');
+    d.className = 'item';
+    d.innerHTML = `<p>Hello <span id="inline${i}">inline ${i}</span> world</p>`;
+    items.appendChild(d);
+  }
+  const frames = n => new Promise(r => { const f = () => (n-- <= 0 ? r() : requestAnimationFrame(f)); requestAnimationFrame(f); });
+  // Chromium のテスト DisplayLockAfterLayoutWithInlineMutation と同じ手順: 表示する → 画面外に出してロックさせる → inline の要素を消す
+  window.trigger = async () => {
+    window.scrollTo(0, 0);
+    document.getElementById('spacer').style.height = '0px';
+    await frames(3);
+    await new Promise(r => setTimeout(r, 500));
+    document.getElementById('spacer').style.height = '30000px';
+    await frames(3);
+    await new Promise(r => setTimeout(r, 500));
+    for (let i = 0; i < 40; i++) document.getElementById('inline' + i)?.remove();
+    await frames(3);
+    await new Promise(r => setTimeout(r, 500));
+    document.getElementById('spacer').style.height = '0px';
+    return 'done';
+  };
+</script>
+</body></html>

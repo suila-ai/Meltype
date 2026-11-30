@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Meltype Contributors -->
+<html lang="ja"><head><meta charset="utf-8"><title>負荷の測定</title>
+<style>
+  body { font: 15px sans-serif; margin: 0 auto; max-width: 640px; }
+  .item { border-bottom: 1px solid #ccc; padding: 10px; }
+</style></head>
+<body>
+<p><button id="btn">ボタン</button></p>
+<div id="items"></div>
+<script>
+  // 内容が変わり続けるページ: 項目の追加と削除・文字の書き換え・スクロール。
+  // content-visibility は付けない (付けると、Chrome 159 以前で Text metrics がオンのときに落ちて測れない)
+  const items = document.getElementById('items');
+  const words = ['今日は', 'いい', '天気', 'なので', '散歩に', '出かけた', 'ところ', '公園の', '花が', 'とても', 'きれい', 'でした', 'hello', 'world', 'example', 'sample', 'text', 'words'];
+  let serial = 0;
+  function makeItem() {
+    const d = document.createElement('div');
+    d.className = 'item';
+    let html = `<b>item${serial % 50}</b> <span class="count" data-t="${Date.now()}">0 秒</span><br>`;
+    for (let i = 0; i < 40; i++) {
+      const w = words[(serial * 7 + i * 3) % words.length];
+      html += i % 9 === 4 ? `<a href="#">${w}</a> ` : i % 11 === 6 ? `<span>${w}</span>` : w;
+    }
+    d.innerHTML = html;
+    serial++;
+    return d;
+  }
+  for (let i = 0; i < 300; i++) items.appendChild(makeItem());
+  // ms の間: 0.25 秒ごとに項目を 1 件足して 1 件消し、1 秒ごとに全件の秒数を書き換え、0.5 秒ごとにスクロールする
+  window.work = ms => new Promise(resolve => {
+    const add = setInterval(() => { items.prepend(makeItem()); items.lastElementChild.remove(); }, 250);
+    const tick = setInterval(() => {
+      const now = Date.now();
+      for (const t of document.querySelectorAll('.count')) t.textContent = `${Math.round((now - t.dataset.t) / 1000)} 秒`;
+    }, 1000);
+    let y = 0;
+    const scroll = setInterval(() => { y = (y + 400) % 20000; window.scrollTo(0, y); }, 500);
+    setTimeout(() => { clearInterval(add); clearInterval(tick); clearInterval(scroll); resolve(serial); }, ms);
+  });
+</script>
+</body></html>
